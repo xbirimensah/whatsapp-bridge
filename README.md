@@ -78,6 +78,26 @@ rm -rf auth/main/
 npm run pair -- main <new-digits>
 ```
 
+## Updating
+
+```bash
+git pull
+npm install
+```
+
+Then restart the bridge.
+
+The commit history of this repository was renewed in December 2026, so every commit and tag has a new ID. If you installed it before that, `git pull` stops with "divergent branches" or "unrelated histories". Update once like this:
+
+```bash
+git fetch origin --tags --force
+git checkout main
+git reset --hard origin/main
+npm install
+```
+
+`.env`, `auth/` and `data/` stay as they are, so you do not have to pair again. Your own changes to the code are lost, save them first if you need them.
+
 ## Running as a service
 
 The daemon is not supervised by default. If it crashes or you reboot, it stays down. Put it under a process supervisor.
