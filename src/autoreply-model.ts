@@ -367,18 +367,29 @@ export async function completeViaCodexCli(prompt: string, model: string | null):
     '--skip-git-repo-check',
     '--sandbox',
     'read-only',
+    // Drafting needs no commands. The read-only sandbox alone would still let a
+    // message from a stranger talk the agent into reading local files.
+    '--disable',
+    'shell_tool',
+    '--disable',
+    'unified_exec',
     '--color',
     'never',
     '--output-last-message',
     tmpPath,
   ]
   if (model) args.push('-m', model)
-  args.push(prompt)
+  args.push('-')
   try {
-    const { stdout } = await execFileAsync(AUTOREPLY_CODEX_BIN, args, {
+    const run = execFileAsync(AUTOREPLY_CODEX_BIN, args, {
       maxBuffer: 4 * 1024 * 1024,
       timeout: 120000,
     })
+    // Prompt via stdin: chat content stays out of the process list, and codex
+    // does not wait for more input on an open pipe.
+    run.child.stdin?.on('error', () => undefined)
+    run.child.stdin?.end(prompt)
+    const { stdout } = await run
     if (existsSync(tmpPath)) {
       const out = readFileSync(tmpPath, 'utf8')
       if (out.trim()) return out
