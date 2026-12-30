@@ -16,7 +16,7 @@ function label(chat_jid: string, from_jid: string): string {
   const chat = displayNameFor(session, chat_jid)
   if (!chat_jid.endsWith('@g.us')) return chat
   const sender = pushNameFor(session, from_jid) ?? phoneFor(session, from_jid) ?? from_jid
-  return `${chat} · ${sender}`
+  return `${chat}, ${sender}`
 }
 
 console.log(`# session=${session}  tz=${TIMEZONE}`)

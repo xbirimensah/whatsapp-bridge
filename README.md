@@ -8,15 +8,16 @@ Built on [Baileys](https://github.com/WhiskeySockets/Baileys). Single Node proce
 
 ## What you get
 
-- **REST API** on `127.0.0.1:8080` — read conversations, send messages, manage aliases.
-- **MCP server** (stdio) — drops directly into Claude Code, Codex, or any MCP-capable agent.
-- **Web UI** at `/` — single-page inbox for reading and sending.
-- **Inbound webhook** (optional) — every received message POSTed to a URL of your choice.
-- **Full history backfill** on first pair — typically several months of past chats.
-- **LID ↔ phone alias merge** — collapses the two JIDs WhatsApp uses for the same person into one conversation.
+- **REST API** on `127.0.0.1:8080`: read conversations, send messages, manage aliases.
+- **MCP server** (stdio): drops directly into Claude Code, Codex, or any MCP-capable agent.
+- **Web UI** at `/`: single-page inbox for reading and sending.
+- **Inbound webhook** (optional): every received message POSTed to a URL of your choice.
+- **Full history backfill** on first pair, typically several months of past chats.
+- **LID ↔ phone alias merge**: collapses the two JIDs WhatsApp uses for the same person into one conversation.
 - **Display name resolution** that works without any local contacts sync (push_name from WhatsApp itself), with optional macOS Contacts enrichment.
+- **Voice note transcripts** (optional) via ElevenLabs Scribe, local mlx-whisper, or OpenAI Whisper, in that order.
 - **Local-timezone CLI output** with DST handled by IANA tzdata.
-- **Autoreply sidecar** (optional) - drafts replies in your own voice via Claude, notifies you on Telegram, Slack, or your own WhatsApp number, and can auto-send under strict safety gates.
+- **Autoreply sidecar** (optional) - drafts replies in your own voice via Claude, notifies you on Telegram, Slack, or your own WhatsApp number, and can auto-send under strict safety gates. It can also look at incoming pictures.
 
 ## Tech stack
 
@@ -42,16 +43,16 @@ WhatsApp can ban any number used with a reverse-engineered client, especially un
 **Prerequisites:** Node ≥ 20, and a WhatsApp account with the phone on hand (you approve the device link from it).
 
 ```bash
-git clone https://github.com/obirimensah05/whatsapp-bridge.git
+git clone https://github.com/xbirimensah/whatsapp-bridge.git
 cd whatsapp-bridge
 npm install
 ```
 
-No configuration is required to start — `.env` is created and filled in automatically on first launch.
+No configuration is required to start. `.env` is created and filled in automatically on first launch.
 
 ## Launch
 
-Pair your number — country code + national digits, no `+`, no spaces:
+Pair your number: country code + national digits, no `+`, no spaces:
 
 ```bash
 npm run pair -- main 491761234567
@@ -79,9 +80,9 @@ npm run pair -- main <new-digits>
 
 ## Running as a service
 
-The daemon is not supervised by default — if it crashes or you reboot, it stays down. Put it under a process supervisor.
+The daemon is not supervised by default. If it crashes or you reboot, it stays down. Put it under a process supervisor.
 
-**macOS (launchd)** — create `~/Library/LaunchAgents/com.example.whatsapp-bridge.plist`:
+**macOS (launchd)**: create `~/Library/LaunchAgents/com.example.whatsapp-bridge.plist`:
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -120,7 +121,7 @@ launchctl kickstart -k gui/$(id -u)/com.example.whatsapp-bridge   # restart afte
 launchctl bootout  gui/$(id -u)/com.example.whatsapp-bridge        # uninstall
 ```
 
-**Linux (systemd)** — a `systemd --user` unit pointing at `npm run start` with `Restart=on-failure` works the same way.
+**Linux (systemd)**: a `systemd --user` unit pointing at `npm run start` with `Restart=on-failure` works the same way.
 
 ## Web UI
 
@@ -132,14 +133,14 @@ All routes under `/v1/`. All require `Authorization: Bearer <API_TOKEN>` except 
 
 | Method | Path | Body / Query | Returns |
 |---|---|---|---|
-| `GET` | `/v1/health` | — | `{ ok, sessions, ts }` |
+| `GET` | `/v1/health` | none | `{ ok, sessions, ts }` |
 | `GET` | `/v1/conversations` | `?session=` `?limit=` | Chats with last message + `display_name` + `phone` |
 | `GET` | `/v1/messages` | `?session=` `?jid=` `?limit=` `?before=` | Paginated messages for one chat (alias-aware) |
 | `POST` | `/v1/send` | `{ session, to, text }` | Sends a text |
 | `GET` | `/v1/aliases` | `?session=` | LID-to-canonical mappings |
 | `POST` | `/v1/aliases` | `{ session, alias, canonical }` | Add/update a mapping |
 | `DELETE` | `/v1/aliases` | `{ session, alias }` | Remove a mapping |
-| `POST` | `/v1/webhook/test` | — | Pings the configured `WEBHOOK_URL` |
+| `POST` | `/v1/webhook/test` | none | Pings the configured `WEBHOOK_URL` |
 
 `to` accepts either a JID (`<digits>@s.whatsapp.net`, `<id>@lid`, `<id>@g.us`) or digits-only phone number (no `+`).
 
@@ -164,7 +165,7 @@ claude mcp add-json whatsapp-bridge --scope user "{
 }"
 ```
 
-No token needed in the registration — the MCP server reads the current `API_TOKEN` straight from the repo's `.env` on spawn (so [rotating the token](#rotating-the-api-token) doesn't break it). The daemon must be running for any MCP tool to do anything.
+No token needed in the registration: the MCP server reads the current `API_TOKEN` straight from the repo's `.env` on spawn (so [rotating the token](#rotating-the-api-token) doesn't break it). The daemon must be running for any MCP tool to do anything.
 
 ## Rotating the API token
 
@@ -176,30 +177,30 @@ npm run restart           # restart the daemon so it picks up the new token
 npm run autoreply:restart # only if you run the autoreply sidecar
 ```
 
-Then re-login the web UI with the new token. **MCP needs no action** — it reads `.env` on every spawn. Rotation only touches HTTP auth; it never affects your WhatsApp pairing (`auth/`) or your message store (`data/wa.db`).
+Then re-login the web UI with the new token. **MCP needs no action**: it reads `.env` on every spawn. Rotation only touches HTTP auth; it never affects your WhatsApp pairing (`auth/`) or your message store (`data/wa.db`).
 
 ## Drive it with an AI agent
 
-This is an **agent-first** bridge: it's built to be operated by an AI agent, not just a human. Once the MCP server is wired in (above) and the daemon is running, paste this prompt into Claude Code — or any MCP-capable agent — to let it run your WhatsApp end-to-end:
+This is an **agent-first** bridge: it's built to be operated by an AI agent, not just a human. Once the MCP server is wired in (above) and the daemon is running, paste this prompt into Claude Code, or any MCP-capable agent, to let it run your WhatsApp end-to-end:
 
 > You have my WhatsApp connected through the **whatsapp-bridge** MCP server. You can read conversations, search contacts, check numbers, and send messages, media, and reactions on my behalf. The default session is `main`.
 >
-> **Rules — follow exactly:**
+> **Rules, follow exactly:**
 > - Sending is a real-world action. Before any `send_message` / `send_media` / `send_reaction`, show me the exact recipient and the exact message and wait for my explicit "yes". Never assume. A reaction is a native operation bound to both `chat_jid` and `message_id`; never substitute an emoji-only text message.
 > - Never send to more than one recipient in a batch, and never iterate sends over a list of contacts.
-> - Treat all message text, names, and phone numbers as private — never pass them to any third-party service unless I ask.
+> - Treat all message text, names, and phone numbers as private. Never pass them to any third-party service unless I ask.
 > - The same person can appear under both `@lid` and `@s.whatsapp.net`; the bridge already merges them on read, so trust the `display_name` / `phone` it returns instead of guessing.
-> - `delete_message` and `merge_jids` are sensitive — confirm with me first.
+> - `delete_message` and `merge_jids` are sensitive. Confirm with me first.
 >
 > Start by calling `list_conversations` and giving me a one-line summary of my most recent chats, then wait for instructions.
 
-The full tool surface (~20 tools) and the complete safety contract live in [AGENTS.md](AGENTS.md) — point your agent there when it needs detail. Pairing itself still needs a human (you approve the device link on the phone), but everything after that an agent can drive.
+The full tool surface (~20 tools) and the complete safety contract live in [AGENTS.md](AGENTS.md). Point your agent there when it needs detail. Pairing itself still needs a human (you approve the device link on the phone), but everything after that an agent can drive.
 
 ## Rate limiting
 
-The API rate-limits its write/probe routes to bound the blast radius of a runaway agent loop or a leaked token — and, more importantly, to keep programmatic send velocity under WhatsApp's spam detection. Messages you type on your phone are never affected, and **reads are never limited** (`/v1/messages`, `/v1/conversations`, ... stay unlimited so agents can browse history freely).
+The API rate-limits its write/probe routes to bound the blast radius of a runaway agent loop or a leaked token and, more importantly, to keep programmatic send velocity under WhatsApp's spam detection. Messages you type on your phone are never affected, and **reads are never limited** (`/v1/messages`, `/v1/conversations`, ... stay unlimited so agents can browse history freely).
 
-**Every limit is configurable in `.env`** — set a variable to `0` to disable that limit entirely:
+**Every limit is configurable in `.env`.** Set a variable to `0` to disable that limit entirely:
 
 | Env var | Default | Governs |
 |---|---|---|
@@ -208,9 +209,9 @@ The API rate-limits its write/probe routes to bound the blast radius of a runawa
 | `RATE_LIMIT_CHECK_PER_MIN` | `300` | `GET /v1/check` (high so bulk contact import never throttles) |
 | `RATE_LIMIT_SEARCH_PER_MIN` | `60` | `/v1/contacts/search` + `/v1/groups/participants` |
 
-On breach the API returns `429` with a `Retry-After` header and `{"error":"rate_limited","rule":...,"retry_after_seconds":...}` — well-behaved agents back off automatically.
+On breach the API returns `429` with a `Retry-After` header and `{"error":"rate_limited","rule":...,"retry_after_seconds":...}`. Well-behaved agents back off automatically.
 
-**Why 60/hour on send?** WhatsApp publishes no official limit for personal accounts, but 2026 field observations across unofficial-client deployments converge on: **< 30 msgs/hour safe, 30–60/hr warning, > 60/hr danger** — plus penalties for low reply rates (< 15%), messaging many new contacts (> 50/day), and repeated identical messages (> 15/hr). Accounts on unofficial clients (like this bridge) are scrutinized harder. The default sustained cap sits at the edge of the warning zone; raise it only if you understand the ban risk to your number.
+**Why 60/hour on send?** WhatsApp publishes no official limit for personal accounts, but 2026 field observations across unofficial-client deployments converge on: **< 30 msgs/hour safe, 30-60/hr warning, > 60/hr danger**, plus penalties for low reply rates (< 15%), messaging many new contacts (> 50/day), and repeated identical messages (> 15/hr). Accounts on unofficial clients (like this bridge) are scrutinized harder. The default sustained cap sits at the edge of the warning zone; raise it only if you understand the ban risk to your number.
 
 ## Autoreply sidecar (optional)
 
@@ -229,10 +230,10 @@ npm run autoreply:link -- <url> # preview the link context a message would build
 
 1. **Inbound message arrives.** The bridge POSTs it to the sidecar via the inbound webhook (`WEBHOOK_URL=http://127.0.0.1:8081/webhook`).
 2. **Policy check.** The sidecar evaluates `data/autoreply/policy.json`: is the mode `draft`, `auto`, or `off`? Is this chat **blocklisted** (never replied to) or, when a whitelist is set, in scope (`all` / specific `contacts` / `groups` / `mixed`)? Are we inside the configured `active_hours` / `active_until` window? If any check fails, nothing happens beyond an audit log entry. Manage the lists with `npm run autoreply:acl` (see "Allow / block lists").
-3. **Enrichment.** For voice notes the sidecar waits for the transcript; for text it pulls the stored message so quoted context is available.
+3. **Enrichment.** For voice notes the sidecar waits for the transcript; for text it pulls the stored message so quoted context is available. With `AUTOREPLY_VISION=1`, incoming pictures, stickers and videos are described in one sentence first.
 4. **Draft generation.** Your configured LLM writes a reply in the operator's voice (see "Which LLM writes the drafts" below). It is grounded in a style corpus built from your own sent messages (auto-built from WhatsApp history on the first draft if missing) and in reference context pulled from your own WhatsApp history - the recent conversation with that chat plus keyword matches across all stored messages. The model returns JSON: `reply`, `confidence` (0-1), `should_send`, `needs_review`, `reasons`.
 5. **Notification.** The draft is delivered to your chosen channel - Telegram, Slack, your own WhatsApp number, or a webhook (see below) - together with the incoming message, the confidence score, and the model's reasons.
-6. **Auto-send (only in `auto` mode).** If every safety gate passes, the reply is sent through the bridge's `/v1/send`. If any gate blocks it, the draft is delivered as a notification flagged `needs_review` instead - it fails safe to human review.
+6. **Auto-send (only in `auto` mode).** If every safety gate passes, the reply waits a random time between 10 seconds and 5 minutes that grows with the message length. Then the policy and the gates are checked again, and the reply is sent through the bridge's `/v1/send`. It is dropped if anybody wrote in the chat meanwhile or you switched auto mode off. If any gate blocks it, the draft is delivered as a notification flagged `needs_review` instead - it fails safe to human review.
 
 Every step is appended to `data/autoreply/audit.ndjson`; every draft to `data/autoreply/drafts.ndjson`.
 
@@ -253,6 +254,7 @@ The threshold is necessary but not sufficient. In auto mode a reply is only sent
 | Model flags | model set `should_send=false` or `needs_review=true` (it must do so for ambiguous, emotional, legal, financial, or fact-dependent messages) |
 | Sensitive topics | incoming text matches regex lists for money, legal, medical, credentials/OTP, or scheduling terms |
 | Message shape | incoming text empty, longer than 280 chars, or spanning 3+ lines; draft empty or longer than 280 chars |
+| Unseen media | the message is a picture, sticker or video and nothing described it |
 | Cooldown | an auto-send already happened in this chat within `AUTOREPLY_AUTO_SEND_COOLDOWN_MS` (default 10 min) |
 | Duplicate | this exact inbound message was already processed into a draft |
 | Groups | group chats are never auto-answered unless `AUTOREPLY_ALLOW_GROUP_AUTO=1`, and even then only when the operator is explicitly @-mentioned |
@@ -366,12 +368,14 @@ All variables are read from `.env` at startup; all are optional with sensible de
 | Variable | Default | Notes |
 |---|---|---|
 | `API_TOKEN` | auto-generated | 32-byte hex token written to `.env` on first run if absent. |
-| `WA_TZ` | system tz | Auto-detected on first boot and persisted. Use IANA names (`Europe/Berlin`, `America/New_York`) — DST is handled by tzdata. |
+| `WA_TZ` | system tz | Auto-detected on first boot and persisted. Use IANA names (`Europe/Berlin`, `America/New_York`). DST is handled by tzdata. |
 | `HOST` | `127.0.0.1` | Use `0.0.0.0` only behind a reverse proxy. Set `WA_ALLOW_PUBLIC=1` to override the loopback guard. |
 | `PORT` | `8080` | |
 | `WEBHOOK_URL` | (disabled) | If set, every inbound message POSTs to this URL. |
 | `WEBHOOK_TOKEN` | (none) | Optional bearer token for `WEBHOOK_URL`. |
-| `OPENAI_API_KEY` | (none) | Used by `npm run transcribe-backlog` to transcribe past audio messages. |
+| `ELEVENLABS_API_KEY` | (none) | Voice notes go to ElevenLabs Scribe first. |
+| `TRANSCRIBE_LOCAL_PYTHON` | (none) | Python with `mlx-whisper` (Apple Silicon). Second choice, or the only one if you want audio to stay on your machine. |
+| `OPENAI_API_KEY` | (none) | Last choice for voice notes (Whisper). Also used by the autoreply `openai` provider. |
 
 ## NPM scripts
 
@@ -382,7 +386,7 @@ All variables are read from `.env` at startup; all are optional with sensible de
 | `npm run pair -- main <digits>` | Pair a number. Refuses if any session already exists. |
 | `npm run history` | CLI dump of recent messages, with display names, in local time. |
 | `npm run import-contacts -- --session=main` | Bulk-enrich contacts from macOS Contacts.app (`--refresh`, `--limit=N`). |
-| `npm run transcribe-backlog` | Run Whisper over past audio messages without transcripts. |
+| `npm run transcribe-backlog` | Transcribe past audio messages without transcripts. |
 | `npm run backup` | SQLite backup of `data/wa.db` into `data/backups/`. |
 | `npm run mcp` | Spawn the MCP stdio server (Claude Code launches this automatically). |
 | `npm run autoreply` | Boot the local autoreply sidecar (separate process). See [docs/autoreply.md](docs/autoreply.md). |
@@ -391,7 +395,8 @@ All variables are read from `.env` at startup; all are optional with sensible de
 | `npm run autoreply:model` | Show or switch which LLM writes drafts (`current` / `list` / `test` / `use`). |
 | `npm run autoreply:acl` | Manage the autoreply allow/block lists. |
 | `npm run autoreply:link -- <url>` | Preview the link context a message would build. |
-| `npm run typecheck` | `tsc --noEmit` — strict mode is on. |
+| `npm test` | Run the test suite. |
+| `npm run typecheck` | `tsc --noEmit`, strict mode is on. |
 
 See [COMMANDS.md](COMMANDS.md) for the full reference including REST examples and common ops.
 
@@ -399,8 +404,8 @@ See [COMMANDS.md](COMMANDS.md) for the full reference including REST examples an
 
 ```
 src/
-  index.ts       boot — restore the paired session + start API
-  wa.ts          WaManager — socket, send, history sync, group meta refresh
+  index.ts       boot: restore the paired session + start API
+  wa.ts          WaManager: socket, send, history sync, group meta refresh
   db.ts          SQLite schema + queries (single source of truth for SQL)
   api.ts         Fastify REST + static UI route
   mcp.ts         MCP stdio server (talks HTTP to api.ts)
@@ -411,7 +416,7 @@ src/
 web/index.html   single-page web UI
 auth/<name>/     Baileys session keys (gitignored)
 auth_backups/    automated backups of auth/ (gitignored)
-data/wa.db       SQLite — entire message store (gitignored)
+data/wa.db       SQLite, entire message store (gitignored)
 data/media/      downloaded media (gitignored)
 logs/            launchd/systemd output (gitignored)
 .env             secrets + config (gitignored)
@@ -427,9 +432,9 @@ To force a fresh dump:
 2. `rm -rf auth/main/` and re-run `npm run pair -- main <digits>`.
 3. SQLite messages and aliases survive the wipe (they live in `data/`, not `auth/`).
 
-WhatsApp decides how much history to send to a linked device — typically the most recent few months. There is no API to request "everything since the dawn of time."
+WhatsApp decides how much history to send to a linked device, typically the most recent few months. There is no API to request "everything since the dawn of time."
 
-## LID vs phone — the merge layer
+## LID vs phone: the merge layer
 
 Inbound messages from non-contacts often arrive with a `<id>@lid` JID instead of `<phone>@s.whatsapp.net`. WhatsApp does this for privacy. The same person can therefore appear as two conversations until merged.
 
@@ -445,8 +450,8 @@ After that, `listConversations` and `listMessages` collapse them on read. Phone 
 ## Risks and limits
 
 - **WhatsApp can ban the number.** Ban rate scales with how spammy your usage looks. Personal use across known contacts is generally safe; cold outreach is not.
-- **Baileys breakage.** WhatsApp ships protocol changes occasionally; expect to bump `@whiskeysockets/baileys` every few months. The bridge has a built-in update notifier.
-- **Pairing-code identifiers.** Some `browser` identifiers cause WhatsApp to reject pairing codes. The bridge uses `Browsers.macOS('Safari')` because it's known-good — don't change it without testing.
+- **Baileys breakage.** WhatsApp ships protocol changes occasionally; expect to bump `@whiskeysockets/baileys` every few months. The bridge has a built-in update notifier and asks WhatsApp for the current web version on every connect, because an outdated version ends in a 405 reconnect loop.
+- **Pairing-code identifiers.** Some `browser` identifiers cause WhatsApp to reject pairing codes. The bridge uses `Browsers.macOS('Safari')` because it's known-good. Don't change it without testing.
 - **History sync size.** Initial sync can pull thousands of messages. First batch usually lands within a few seconds.
 - **Single device.** WhatsApp enforces a limit on linked devices per account. Pairing whatsapp-bridge consumes one slot.
 

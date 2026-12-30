@@ -1,4 +1,4 @@
-# Running wa-bridge on Windows or Linux
+# Running whatsapp-bridge on Windows or Linux
 
 The bridge is developed and operated on macOS. The core stack (Node 20+, Baileys,
 better-sqlite3 with prebuilt binaries, Fastify, the web UI, REST API, MCP server,
@@ -17,7 +17,7 @@ Do not apply patches for an OS you are not running on.
 | macOS | 0 | reference platform |
 | Linux | 1 code patch + 1 doc/service setup (patches L1, L2) | ~15 min |
 | Windows via WSL2 | 0 code patches (follow the Linux column inside WSL2) | ~30 min |
-| Windows native | 5 patches (W1-W5), +1 in the private repo (W6) | ~2-3 h |
+| Windows native | 5 patches (W1-W5) | ~2-3 h |
 
 **Recommendation for Windows users: use WSL2.** Inside WSL2 everything behaves
 like Linux and only L1/L2 apply. Only go native Windows if WSL2 is not an option.
@@ -31,7 +31,8 @@ like Linux and only L1/L2 apply. Only go native Windows if WSL2 is not an option
   handles it; no patch.
 - All runtime paths go through `node:path` `join()`/`resolve()` or relative
   `./data/...` paths. No separator patches needed.
-- `src/transcribe.ts` / `transcribe-backlog` call the OpenAI HTTP API. Portable.
+- `src/transcribe.ts` / `transcribe-backlog` call the ElevenLabs or OpenAI HTTP API. Portable. Only the
+  local mlx-whisper backend needs Apple Silicon.
 - `src/updates.ts` shells out to `git` only. Portable wherever git is installed.
 
 ---
@@ -146,28 +147,13 @@ Windows subsection referencing W1 and this file.
 
 - Acceptance: README "Running as a service" covers macOS, Linux, Windows.
 
-### W6 - second-brain integration (PRIVATE repo only)
-
-`src/autoreply-second-brain.ts` hardcodes `<root>/.venv/bin/python` and the
-default root is an absolute macOS home path. Windows venvs use
-`.venv\Scripts\python.exe`.
-
-- Change: derive the interpreter per platform
-  (`win32 ? '.venv/Scripts/python.exe' : '.venv/bin/python'`) and require
-  `AUTOREPLY_SECOND_BRAIN_ROOT` to be set instead of defaulting to a personal
-  path. The public mirror defaults this root to empty, so the public repo does
-  not need this patch.
-- Acceptance: draft generation on Windows includes second-brain context when
-  the root is configured, and degrades silently when it is not.
-
 ---
 
 ## Suggested execution order for an agent
 
 1. Confirm target OS and whether WSL2 is acceptable (if yes on Windows: stop,
    follow the Linux path inside WSL2).
-2. Linux: L1 then L2. Windows native: L1, W1, W2, W3, then W4/W5 (docs), W6 only
-   in the private repo.
+2. Linux: L1 then L2. Windows native: L1, W1, W2, W3, then W4/W5 (docs).
 3. After each patch run `npx tsc --noEmit`, then the patch's acceptance check.
 4. Nothing here touches `auth/`, `data/`, or `.env` contents; if a patch seems
    to require deleting any of those, stop - it does not.

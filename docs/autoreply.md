@@ -35,6 +35,10 @@ Implemented and verified:
   - group auto-send disabled by default
   - trivial generated acknowledgements never become text sends
   - lexical language compatibility is rechecked at the text-send boundary
+  - drafts that repeat a recent message in the chat are held for review
+  - pictures, stickers and videos nobody described are never answered automatically
+- random reply delay before an auto-send, with a second check of policy and gates
+- optional image understanding
 
 Still worth improving later:
 
@@ -78,6 +82,16 @@ AUTOREPLY_LLM_MODEL=
 AUTOREPLY_MIN_CONFIDENCE=0.78
 AUTOREPLY_AUTO_SEND_COOLDOWN_MS=600000
 AUTOREPLY_ALLOW_GROUP_AUTO=0
+
+# window for the random wait before an auto-send, in milliseconds (0 and 0 = send at once)
+AUTOREPLY_REPLY_DELAY_MIN_MS=10000
+AUTOREPLY_REPLY_DELAY_MAX_MS=300000
+
+# 1 = describe incoming pictures, stickers and videos before drafting (off by default)
+AUTOREPLY_VISION=
+
+# only for claude-cli under launchd or systemd, see "Claude login in the background"
+# CLAUDE_CODE_OAUTH_TOKEN=
 
 # local whatsapp-bridge API
 AUTOREPLY_WA_API_BASE=http://127.0.0.1:8080/v1
@@ -219,7 +233,13 @@ Over HTTP, `PUT /policy` accepts a `blocklist` array; omitting it **preserves** 
 ### `POST /webhook`
 Bearer auth required.
 
-This is the route `whatsapp-bridge` calls for inbound events. It now accepts both real message payloads and `/v1/webhook/test` test pings from the bridge.
+This is the route `whatsapp-bridge` calls for inbound events. It accepts both real message payloads and `/v1/webhook/test` test pings from the bridge.
+
+A message is acknowledged at once with `{"ok":true,"accepted":true}` and
+processed in the background, because the bridge waits only 5 seconds per POST.
+A repeat of a message that is already being processed returns
+`{"ok":true,"skipped":"already_processing"}`. What happened to a message is in
+`data/autoreply/audit.ndjson`. Test pings are answered in full.
 
 ## Verification
 
@@ -228,6 +248,31 @@ This is the route `whatsapp-bridge` calls for inbound events. It now accepts bot
 - inspect:
   - `data/autoreply/audit.ndjson`
   - `data/autoreply/drafts.ndjson`
+
+## Reply delay
+
+In `auto` mode a reply is not sent right away. It waits a random time that grows
+with the length of both messages, between `AUTOREPLY_REPLY_DELAY_MIN_MS`
+(10 seconds) and `AUTOREPLY_REPLY_DELAY_MAX_MS` (5 minutes). After the wait the
+sidecar checks again and drops the reply (`auto_send_dropped` in the audit log) if
+
+- auto mode is no longer active for this chat, for example after `npm run autoreply:off`
+- anybody wrote in the chat meanwhile, the other person or you
+- a safety gate now blocks it, for example the cooldown
+- the chat cannot be read
+
+Waiting replies live in memory. A restart of the sidecar drops them.
+
+## Image understanding
+
+Off by default. With `AUTOREPLY_VISION=1`, an incoming picture, sticker or video
+is described in one sentence by the local `claude` CLI, and the draft model gets
+that sentence. This sends the media to Claude, whichever provider writes the
+drafts. For videos one frame is used, which needs `ffmpeg` on the PATH.
+
+Without a description (vision off, `ffmpeg` missing, file over 5 MB, CLI error) a
+picture with a caption still gets a draft, but it is never sent automatically.
+A picture without a caption gets no draft.
 
 ## Draft-only chats
 
@@ -272,6 +317,26 @@ Draft generation goes through `src/autoreply-llm.ts`, which dispatches to one of
 | `codex-cli` | the local `codex` CLI (`codex exec`) | Codex CLI installed + `codex login`, no API key |
 | `anthropic` | Anthropic Messages API | `ANTHROPIC_API_KEY` (or `AUTOREPLY_LLM_API_KEY`); model defaults to `claude-opus-4-8` |
 | `openai` | any OpenAI-compatible `/chat/completions` endpoint | model required (e.g. `gpt-5`); `OPENAI_API_KEY` (or `AUTOREPLY_LLM_API_KEY`); `AUTOREPLY_LLM_BASE_URL` (default `https://api.openai.com/v1`); key optional for local endpoints |
+
+### No tools for the CLI providers
+
+Messages come from strangers, so the prompt may contain instructions meant for
+the model. The CLI providers therefore run without the means to act on them:
+
+- `claude-cli` is started with `--tools "" --strict-mcp-config`: no file access, no
+  commands, no MCP servers. This needs a Claude Code version that knows `--tools`.
+- `codex-cli` runs in its read-only sandbox with the shell tools disabled. MCP servers
+  from your own Codex config are still loaded, so keep that config free of tools you
+  would not hand to a stranger.
+
+Prompts go in through stdin, so chat text does not show up in the process list.
+
+### Claude login in the background
+
+Under launchd or systemd the `claude` CLI may not find your login, and every
+draft fails with "Not logged in" in the error log. Create a long-lived token with
+`claude setup-token` and put it in `.env` as `CLAUDE_CODE_OAUTH_TOKEN`, then
+restart the sidecar.
 
 ### Switching the model from the terminal
 
