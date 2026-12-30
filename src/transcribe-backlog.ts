@@ -23,7 +23,7 @@ function parseArgs(): { limit: number; session: string | null } {
 
 async function main() {
   if (!TRANSCRIBE_ENABLED) {
-    console.error('[backlog] no transcription backend (set TRANSCRIBE_LOCAL_PYTHON or OPENAI_API_KEY)')
+    console.error('[backlog] no transcription backend (set ELEVENLABS_API_KEY, TRANSCRIBE_LOCAL_PYTHON or OPENAI_API_KEY)')
     process.exit(1)
   }
   const { limit, session } = parseArgs()
