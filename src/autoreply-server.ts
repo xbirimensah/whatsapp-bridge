@@ -20,7 +20,7 @@ import {
   verifyModel,
   writeModelConfig,
 } from './autoreply-model.js'
-import { evaluateAutoSendSafety } from './autoreply-safety.js'
+import { evaluateAutoSendSafety, type AutoSendSafetyDecision } from './autoreply-safety.js'
 import {
   appendAudit,
   appendDraft,
@@ -31,7 +31,15 @@ import {
   writePolicy,
   type AutoReplyPolicy,
 } from './autoreply-store.js'
-import { resolvePreferredChatLabel, sendTextReply, waitForInboundMessageContext } from './autoreply-wa.js'
+import { describeInboundMedia, isVisionInboundType } from './autoreply-vision.js'
+import {
+  hasNewerMessage,
+  humanReplyDelayMs,
+  resolvePreferredChatLabel,
+  sendTextReply,
+  sleep,
+  waitForInboundMessageContext,
+} from './autoreply-wa.js'
 
 const app = Fastify({ logger: false })
 
@@ -272,6 +280,38 @@ function resolveChatJidAliases(session: string | null | undefined, chatJid: unkn
   }
 }
 
+// A reply can wait for minutes, so everything that may have changed meanwhile is
+// checked again: the operator switched auto mode off, somebody wrote in the
+// chat, or another reply went out.
+async function reasonsToDropDelayedReply(params: {
+  session: string | undefined
+  chatJid: string
+  afterTs: number | null
+  isGroup: boolean
+  checkSafety: () => AutoSendSafetyDecision
+}): Promise<string[]> {
+  const policy = evaluatePolicy(readPolicy(), {
+    chat_jid: params.chatJid,
+    chat_jid_aliases: resolveChatJidAliases(params.session, params.chatJid),
+    is_group: params.isGroup,
+  })
+  if (!policy.active || policy.mode !== 'auto') return ['auto mode is no longer active for this chat']
+  const isStale = params.afterTs !== null
+    && await hasNewerMessage({ jid: params.chatJid, afterTs: params.afterTs, session: params.session })
+      // If the chat cannot be read, do not send blind.
+      .catch(() => true)
+  if (isStale) return ['newer message in this chat']
+  return params.checkSafety().reasons
+}
+
+// The bridge gives each webhook POST 5 seconds and retries it. Writing a draft
+// takes longer, so the POST is acknowledged at once and processed in the
+// background; repeats of a message that is already being processed are dropped.
+const WEBHOOK_INFLIGHT_RETENTION_MS = 10 * 60_000
+const webhookInFlight = new Set<string>()
+
+type WebhookPayload = z.infer<typeof webhookSchema>
+
 app.post('/webhook', async (req, reply) => {
   if (!authorized(req, reply)) return
   const parsed = webhookSchema.safeParse(req.body)
@@ -281,6 +321,29 @@ app.post('/webhook', async (req, reply) => {
   }
 
   const payload = parsed.data
+  if (payload.event === 'test') return processWebhook(payload, req.ip)
+
+  const messageId = typeof payload.message === 'string' ? null : payload.message?.id ?? null
+  if (messageId && webhookInFlight.has(messageId)) {
+    return { ok: true, skipped: 'already_processing' }
+  }
+  if (messageId) webhookInFlight.add(messageId)
+
+  void processWebhook(payload, req.ip)
+    .catch((error: unknown) => {
+      console.error('[autoreply] webhook processing failed', error)
+      appendAudit('webhook_processing_failed', {
+        message_id: messageId,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    })
+    .finally(() => {
+      if (messageId) setTimeout(() => webhookInFlight.delete(messageId), WEBHOOK_INFLIGHT_RETENTION_MS).unref()
+    })
+  return { ok: true, accepted: true }
+})
+
+async function processWebhook(payload: WebhookPayload, ip: string) {
   const message = typeof payload.message === 'string' ? null : payload.message
   const isTestEvent = payload.event === 'test'
 
@@ -326,7 +389,7 @@ app.post('/webhook', async (req, reply) => {
     : null
 
   appendAudit('webhook_received', {
-    ip: req.ip,
+    ip,
     event: payload.event,
     session: payload.session ?? null,
     message_id: message?.id ?? null,
@@ -349,6 +412,7 @@ app.post('/webhook', async (req, reply) => {
   }
 
   const incomingText = (enrichedMessage?.transcript || enrichedMessage?.body || message?.body || '').trim()
+  const inboundType = enrichedMessage?.type ?? message?.type ?? null
   const contactLabel = message?.from_display_name?.trim()
     || message?.from_phone?.trim()
     || message?.chat_phone?.trim()
@@ -369,7 +433,7 @@ app.post('/webhook', async (req, reply) => {
       messageId: message.id ?? null,
       direction: message.direction ?? null,
       sentBy: typeof message.sent_by === 'string' ? message.sent_by : null,
-      type: enrichedMessage?.type ?? message.type ?? null,
+      type: inboundType,
       text: incomingText,
       contactLabel,
       isGroup,
@@ -390,7 +454,7 @@ app.post('/webhook', async (req, reply) => {
       chat_jid: message?.chat_jid ?? null,
       contact_label: contactLabel,
       from_jid: message?.from_jid ?? null,
-      message_type: enrichedMessage?.type ?? message?.type ?? null,
+      message_type: inboundType,
       incoming_text: incomingText,
     }).catch(() => false)
   }
@@ -410,7 +474,7 @@ app.post('/webhook', async (req, reply) => {
     }
   }
 
-  if (decision.active && message?.direction !== 'out' && incomingText) {
+  if (decision.active && message?.direction !== 'out' && (incomingText || isVisionInboundType(inboundType))) {
     // Webhooks may be retried after a transient bridge failure. A draft is not
     // delivery: only suppress the event once an auto-send was persisted.
     if (decision.mode === 'auto' && hasAutoSentForMessage(message?.id ?? null)) {
@@ -423,8 +487,16 @@ app.post('/webhook', async (req, reply) => {
       return { ok: true, policy_mode: policy.mode, decision, skipped: 'already_auto_sent' }
     }
 
+    const mediaDescription = await describeInboundMedia({ mediaPath: enrichedMessage?.media_path, inboundType })
+    // A picture without a caption has no text of its own; its description stands in.
+    const effectiveText = incomingText || (mediaDescription ?? '')
+    if (!effectiveText) {
+      return { ok: true, policy_mode: policy.mode, decision, skipped: 'media_undescribed' }
+    }
+
     const draft = await generateDraftReply({
-      incomingText,
+      incomingText: effectiveText,
+      mediaDescription,
       contactName: message?.from_display_name ?? null,
       isGroup,
       chatJid: message?.chat_jid ?? null,
@@ -444,22 +516,23 @@ app.post('/webhook', async (req, reply) => {
       // Resolve once again at the decision boundary. `generateDraftReply`
       // applies the same guard for review metadata, but this boundary is what
       // authorizes a real text send and must remain safe if generation changes.
-      const chatLanguage = resolveChatLanguage(incomingText, [])
+      const chatLanguage = resolveChatLanguage(effectiveText, [])
       const preparedDraft = {
         ...draft,
-        reply: presentReply(draft.reply, incomingText),
+        reply: presentReply(draft.reply, effectiveText),
       }
-      const autoSafety = decision.mode === 'auto'
-        ? evaluateAutoSendSafety({
-            session: payload.session ?? null,
-            chatJid: message?.chat_jid ?? null,
-            messageId: message?.id ?? null,
-            incomingText,
-            draft: preparedDraft,
-            isGroup,
-            chatLanguage,
-          })
-        : null
+      const checkSafety = () => evaluateAutoSendSafety({
+        session: payload.session ?? null,
+        chatJid: message?.chat_jid ?? null,
+        messageId: message?.id ?? null,
+        incomingText: effectiveText,
+        draft: preparedDraft,
+        isGroup,
+        chatLanguage,
+        inboundType,
+        mediaDescribed: Boolean(mediaDescription),
+      })
+      const autoSafety = decision.mode === 'auto' ? checkSafety() : null
 
       appendDraft({
         source: 'webhook',
@@ -469,7 +542,8 @@ app.post('/webhook', async (req, reply) => {
         from_jid: message?.from_jid ?? null,
         body: enrichedMessage?.body ?? message?.body ?? null,
         transcript: enrichedMessage?.transcript ?? null,
-        type: enrichedMessage?.type ?? message?.type ?? null,
+        type: inboundType,
+        media_description: mediaDescription,
         draft_reply: preparedDraft.reply,
         confidence: preparedDraft.confidence,
         should_send: preparedDraft.should_send,
@@ -484,7 +558,7 @@ app.post('/webhook', async (req, reply) => {
           chat_jid: message?.chat_jid ?? null,
           contact_label: contactLabel,
           from_jid: message?.from_jid ?? null,
-          incoming_text: incomingText,
+          incoming_text: effectiveText,
           draft_reply: preparedDraft.reply,
           confidence: preparedDraft.confidence,
           should_send: preparedDraft.should_send,
@@ -495,6 +569,31 @@ app.post('/webhook', async (req, reply) => {
 
       if (decision.mode === 'auto') {
         if (autoSafety?.ok) {
+          const delayMs = humanReplyDelayMs(effectiveText.length, preparedDraft.reply.length)
+          appendAudit('auto_send_delay', {
+            session: payload.session ?? null,
+            message_id: message?.id ?? null,
+            chat_jid: message?.chat_jid ?? null,
+            delay_ms: delayMs,
+          })
+          await sleep(delayMs)
+          const dropReasons = await reasonsToDropDelayedReply({
+            session: payload.session,
+            chatJid: message?.chat_jid ?? '',
+            afterTs: message?.ts ?? enrichedMessage?.ts ?? null,
+            isGroup,
+            checkSafety,
+          })
+          if (dropReasons.length > 0) {
+            appendAudit('auto_send_dropped', {
+              session: payload.session ?? null,
+              message_id: message?.id ?? null,
+              chat_jid: message?.chat_jid ?? null,
+              reasons: dropReasons,
+            })
+            return { ok: true, policy_mode: policy.mode, decision, skipped: 'dropped_after_delay' }
+          }
+
           const sent = await sendTextReply({
             session: payload.session ?? undefined,
             to: message?.chat_jid ?? '',
@@ -539,7 +638,7 @@ app.post('/webhook', async (req, reply) => {
             chat_jid: message?.chat_jid ?? null,
             contact_label: contactLabel,
             from_jid: message?.from_jid ?? null,
-            incoming_text: incomingText,
+            incoming_text: effectiveText,
             draft_reply: preparedDraft.reply,
             confidence: preparedDraft.confidence,
             should_send: preparedDraft.should_send,
@@ -555,7 +654,7 @@ app.post('/webhook', async (req, reply) => {
               session: payload.session ?? null,
               chat_jid: message?.chat_jid ?? null,
               contact_label: contactLabel,
-              incoming_text: incomingText,
+              incoming_text: effectiveText,
               draft_reply: preparedDraft.reply,
               reasons: [...preparedDraft.reasons, ...(autoSafety?.reasons ?? [])],
             },
@@ -571,7 +670,7 @@ app.post('/webhook', async (req, reply) => {
     decision,
     placeholder: true,
   }
-})
+}
 
 export async function startAutoReplyServer(): Promise<void> {
   await app.listen({ host: AUTOREPLY_HOST, port: AUTOREPLY_PORT })

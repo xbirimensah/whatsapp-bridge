@@ -48,6 +48,13 @@ function required(key: string): string {
   return value
 }
 
+// An empty or invalid value means the default, never "no delay".
+function durationMs(key: string, fallback: number): number {
+  const raw = process.env[key]?.trim()
+  const value = Number(raw)
+  return raw && Number.isFinite(value) && value >= 0 ? value : fallback
+}
+
 export const AUTOREPLY_TOKEN = process.env.AUTOREPLY_TOKEN?.trim() || null
 export const AUTOREPLY_PORT = Number(process.env.AUTOREPLY_PORT ?? 8081)
 export const AUTOREPLY_HOST = process.env.AUTOREPLY_HOST ?? '127.0.0.1'
@@ -95,6 +102,12 @@ export const AUTOREPLY_LLM_BASE_URL = (process.env.AUTOREPLY_LLM_BASE_URL?.trim(
 export const AUTOREPLY_LLM_MODEL = process.env.AUTOREPLY_LLM_MODEL?.trim() || null
 export const AUTOREPLY_MIN_CONFIDENCE = Number(process.env.AUTOREPLY_MIN_CONFIDENCE ?? '0.78')
 export const AUTOREPLY_AUTO_SEND_COOLDOWN_MS = Number(process.env.AUTOREPLY_AUTO_SEND_COOLDOWN_MS ?? `${10 * 60 * 1000}`)
+// Auto-sent replies wait a random time that grows with the message length,
+// inside this window. Set both to 0 to send at once.
+export const AUTOREPLY_REPLY_DELAY_MIN_MS = durationMs('AUTOREPLY_REPLY_DELAY_MIN_MS', 10_000)
+export const AUTOREPLY_REPLY_DELAY_MAX_MS = durationMs('AUTOREPLY_REPLY_DELAY_MAX_MS', 5 * 60_000)
+// Image understanding is opt-in: it sends incoming pictures to the Claude CLI.
+export const AUTOREPLY_VISION = process.env.AUTOREPLY_VISION?.trim() === '1'
 export const AUTOREPLY_ALLOW_GROUP_AUTO = process.env.AUTOREPLY_ALLOW_GROUP_AUTO === '1'
 export const AUTOREPLY_WA_API_BASE = process.env.AUTOREPLY_WA_API_BASE?.trim()
   || `http://${process.env.HOST ?? '127.0.0.1'}:${process.env.PORT ?? '8080'}/v1`

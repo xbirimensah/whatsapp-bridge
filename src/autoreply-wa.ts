@@ -1,8 +1,11 @@
 import {
   AUTOREPLY_DEFAULT_SESSION,
+  AUTOREPLY_REPLY_DELAY_MAX_MS,
+  AUTOREPLY_REPLY_DELAY_MIN_MS,
   AUTOREPLY_WA_API_BASE,
   AUTOREPLY_WA_API_TOKEN,
 } from './autoreply-env.js'
+import { isVisionInboundType } from './autoreply-vision.js'
 
 export type WaMessageRecord = {
   id: string
@@ -14,6 +17,8 @@ export type WaMessageRecord = {
   transcript?: string | null
   type?: string | null
   ts: number
+  // Path of the downloaded file, relative to the repo. Set once the download is done.
+  media_path?: string | null
 }
 
 type MessagesResponse = {
@@ -111,26 +116,54 @@ export async function waitForInboundMessageContext(params: {
   attempts?: number
   delayMs?: number
 }): Promise<WaMessageRecord | null> {
-  const {
-    jid,
-    messageId,
-    session = AUTOREPLY_DEFAULT_SESSION,
-    desiredType,
-    attempts = desiredType === 'audio' ? 6 : 3,
-    delayMs = desiredType === 'audio' ? 2000 : 700,
-  } = params
+  const { jid, messageId, session = AUTOREPLY_DEFAULT_SESSION, desiredType } = params
+  const isAudio = desiredType === 'audio'
+  // The row of a picture exists before its file is downloaded, so poll a little longer.
+  const isVisual = isVisionInboundType(desiredType)
+  const attempts = params.attempts ?? (isAudio ? 6 : isVisual ? 4 : 3)
+  const delayMs = params.delayMs ?? (isAudio ? 2000 : isVisual ? 1500 : 700)
 
+  let withoutFile: WaMessageRecord | null = null
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     const messages = await fetchRecentMessages(jid, session, 20)
     const match = messages.find((message) => message.id === messageId)
     if (match) {
       const text = (match.transcript || match.body || '').trim()
-      if (desiredType !== 'audio' || text) return match
+      if (isVisual && !match.media_path) withoutFile = match
+      else if (!isAudio || text) return match
     }
     if (attempt < attempts - 1) {
-      await new Promise((resolve) => setTimeout(resolve, delayMs))
+      await sleep(delayMs)
     }
   }
 
-  return null
+  // Without the file the caption is still useful; the media just stays unseen.
+  return withoutFile
+}
+
+export function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+const DELAY_CHARS_PER_SECOND = 5
+const LONG_PAUSE_CHANCE = 0.25
+
+/** Random wait before an auto-send. Grows with the length of both messages and stays inside the configured window. */
+export function humanReplyDelayMs(
+  incomingLength: number,
+  replyLength: number,
+  minMs = AUTOREPLY_REPLY_DELAY_MIN_MS,
+  maxMs = AUTOREPLY_REPLY_DELAY_MAX_MS,
+): number {
+  const max = Math.max(minMs, maxMs)
+  const reading = ((Math.max(0, incomingLength) + Math.max(0, replyLength)) / DELAY_CHARS_PER_SECOND) * 1000
+  const jittered = (minMs + reading) * (0.6 + Math.random() * 0.9)
+  const pause = Math.random() < LONG_PAUSE_CHANCE ? 45_000 + Math.random() * 120_000 : 0
+  return Math.round(Math.max(minMs, Math.min(jittered + pause, max)))
+}
+
+/** True when anybody wrote in this chat after `afterTs`: the other person again, or the operator. */
+export async function hasNewerMessage(params: { jid: string; afterTs: number; session?: string }): Promise<boolean> {
+  const messages = await fetchRecentMessages(params.jid, params.session, 12)
+  return messages.some((message) => message.ts > params.afterTs)
 }

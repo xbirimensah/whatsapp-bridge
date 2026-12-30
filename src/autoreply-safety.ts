@@ -8,6 +8,7 @@ import { type DraftReply } from './autoreply-generate.js'
 import { hasAutoSentForMessage, hasRecentAutoSend } from './autoreply-store.js'
 import { db, expandJidGroup } from './db.js'
 import { isReplyLanguageCompatible, type ChatLanguage } from './autoreply-language.js'
+import { isVisionInboundType } from './autoreply-vision.js'
 
 // The cooldown must hold across JID forms of the same chat (@lid vs
 // @s.whatsapp.net), otherwise a chat switching forms mid-conversation would
@@ -61,7 +62,7 @@ export function isMeaningfullyRepetitiveReply(candidate: string, recentReplies: 
     const candidateTokens = meaningfulTokens(candidate)
     const priorTokens = meaningfulTokens(previous)
     // Do not let a draft restate even a short operator-written phrase such as
-    // "doing good, you?" in a new message. It is a common context-miss mode.
+    // "weather great, you?" in a new message. It is a common context-miss mode.
     if (candidateTokens.length >= 4 && priorTokens.length >= 2
       && candidateTokens.join(' ').includes(priorTokens.slice(0, Math.min(3, priorTokens.length)).join(' '))) return true
 
@@ -137,6 +138,10 @@ export function evaluateAutoSendSafety(params: {
   chatLanguage?: ChatLanguage
   // Used by focused tests; runtime reads all same-chat outbound history locally.
   recentGeneratedReplies?: string[]
+  // Type of the inbound message (text, audio, image, sticker, ...).
+  inboundType?: string | null
+  // True when the picture or video was described, so the model knows what it shows.
+  mediaDescribed?: boolean
 }): AutoSendSafetyDecision {
   const reasons: string[] = []
   const text = params.incomingText.trim()
@@ -147,6 +152,10 @@ export function evaluateAutoSendSafety(params: {
   if (!text) reasons.push('incoming text empty')
   if (text.length > 280) reasons.push('incoming message too long for safe auto-send')
   if ((text.match(/\n/g) ?? []).length >= 2) reasons.push('incoming message spans multiple lines')
+  // Without a description, any reply to a picture is a guess.
+  if (isVisionInboundType(params.inboundType) && !params.mediaDescribed) {
+    reasons.push('inbound is non-text media the agent cannot see')
+  }
   if (params.draft.reply.trim().length === 0) reasons.push('draft reply empty')
   if (params.draft.reply.trim().length > 280) reasons.push('draft reply too long')
   if (isEmojiOnlyReply(params.draft.reply)) reasons.push('emoji-only reply requires explicit native reaction')
