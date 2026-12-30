@@ -3,12 +3,12 @@
   "version": "0.5.2",
   "private": true,
   "type": "module",
-  "description": "Self-hosted WhatsApp bridge for AI agents — REST + MCP + web UI, built on Baileys.",
+  "description": "Self-hosted WhatsApp bridge for AI agents: REST, MCP and web UI, built on Baileys.",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/obirimensah05/whatsapp-bridge.git"
+    "url": "git+https://github.com/xbirimensah/whatsapp-bridge.git"
   },
-  "homepage": "https://github.com/obirimensah05/whatsapp-bridge",
+  "homepage": "https://github.com/xbirimensah/whatsapp-bridge",
   "license": "MIT",
   "scripts": {
     "start": "tsx src/index.ts",
@@ -48,7 +48,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^0.110.0",
     "@modelcontextprotocol/sdk": "^1.29.0",
-    "@whiskeysockets/baileys": "^7.0.0-rc14",
+    "@whiskeysockets/baileys": "~7.0.2",
     "better-sqlite3": "^11.10.0",
     "fastify": "^5.8.5",
     "pino": "^9.5.0",

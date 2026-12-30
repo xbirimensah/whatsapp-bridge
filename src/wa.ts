@@ -3,6 +3,7 @@ import {
   useMultiFileAuthState,
   DisconnectReason,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   Browsers,
   downloadMediaMessage,
   type WASocket,
@@ -294,7 +295,12 @@ class WaManager {
     try {
       chmodSync('./auth', 0o700)
     } catch {}
-    const { version } = await fetchLatestBaileysVersion()
+    // Prefer the live WhatsApp Web version. Baileys' own version file can be
+    // unreachable; fetchLatestBaileysVersion then falls back to a bundled
+    // version that WhatsApp may reject with 405 on every reconnect.
+    const web = await fetchLatestWaWebVersion()
+    const { version } = web.isLatest ? web : await fetchLatestBaileysVersion()
+    log.info({ session: name, version, live: web.isLatest }, 'whatsapp web version')
     const usePairingCode = !!pairingNumber
     // A freshly linked companion must request full history or WhatsApp will not
     // deliver the backfill. Restored sessions stay quiet unless explicitly
@@ -330,7 +336,10 @@ class WaManager {
       // sender to retransmit the plaintext. Without this callback Baileys returns
       // undefined and the recipient is stuck on "Waiting for this message…".
       getMessage: async (key) => {
-        if (!key.id) return undefined
+        // Only ever hand back our own messages: Baileys 7.0.2 (GHSA-mchp-4q3r-rw7m)
+        // warns that returning received messages lets a retry receipt make this
+        // account re-send someone else's message as its own.
+        if (!key.id || !key.fromMe) return undefined
         const fullId = `${name}:${key.id}`
         try {
           const row = (await import('./db.js')).db
