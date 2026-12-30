@@ -113,7 +113,8 @@ export const AUTOREPLY_WA_API_BASE = process.env.AUTOREPLY_WA_API_BASE?.trim()
 export const AUTOREPLY_WA_API_TOKEN = process.env.AUTOREPLY_WA_API_TOKEN?.trim() || process.env.API_TOKEN?.trim() || null
 export const AUTOREPLY_DEFAULT_SESSION = process.env.AUTOREPLY_DEFAULT_SESSION?.trim() || 'main'
 export const AUTOREPLY_HISTORY_MESSAGE_LIMIT = process.env.AUTOREPLY_HISTORY_MESSAGE_LIMIT?.trim() || '50'
-export const AUTOREPLY_PERSONAL_CONTEXT_LIMIT = Number(process.env.AUTOREPLY_PERSONAL_CONTEXT_LIMIT ?? '3')
-export const AUTOREPLY_PERSONAL_CONTEXT_MAX_CHARS = Number(process.env.AUTOREPLY_PERSONAL_CONTEXT_MAX_CHARS ?? '2400')
-export const AUTOREPLY_SECOND_BRAIN_ROOT = process.env.AUTOREPLY_SECOND_BRAIN_ROOT?.trim()
-  || ''
+// The style search needs its own Supabase project. Without both values the
+// drafter works from the chat history and the style corpus alone.
+export const AUTOREPLY_STYLE_SEARCH_ENABLED = Boolean(
+  process.env.SUPABASE_URL?.trim() && process.env.SUPABASE_SERVICE_ROLE_KEY?.trim(),
+)

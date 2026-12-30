@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 
-import { AUTOREPLY_SECOND_BRAIN_ROOT } from './autoreply-env.js'
+import { AUTOREPLY_STYLE_SEARCH_ENABLED } from './autoreply-env.js'
 import { detectTextLanguage, type ChatLanguage } from './autoreply-language.js'
 import { forwardScriptStderr, stderrOf } from './autoreply-script-stderr.js'
 
@@ -33,10 +33,6 @@ export const COMPACT_STYLE_GUIDE = [
 function pythonBin(): string {
   const localStyleRuntime = join(process.cwd(), '.style-rag-venv', 'bin', 'python')
   if (existsSync(localStyleRuntime)) return localStyleRuntime
-  if (AUTOREPLY_SECOND_BRAIN_ROOT) {
-    const managed = join(AUTOREPLY_SECOND_BRAIN_ROOT, '.venv', 'bin', 'python')
-    if (existsSync(managed)) return managed
-  }
   return process.env.PYTHON_BIN?.trim() || 'python3'
 }
 
@@ -85,7 +81,7 @@ function ensureWorker(): Promise<void> {
     }, WORKER_READY_TIMEOUT_MS)
 
     // Consume stderr so a chatty worker can never block on a full pipe, and so
-    // its [wa-brain] retrieval failure lines reach the sidecar log.
+    // its [style-rag] retrieval failure lines reach the sidecar log.
     createInterface({ input: child.stderr }).on('line', (line) => {
       forwardScriptStderr('[autoreply/style-rag worker]', line)
     })
@@ -187,7 +183,7 @@ export async function fetchStyleExamples(params: {
 }): Promise<string> {
   const chatLanguage = params.chatLanguage ?? detectTextLanguage(params.incomingText)
   if (!shouldRetrieveStyleExamples(chatLanguage)) return ''
-  if (!AUTOREPLY_SECOND_BRAIN_ROOT || !existsSync(STYLE_RAG_SCRIPT)) return ''
+  if (!AUTOREPLY_STYLE_SEARCH_ENABLED || !existsSync(STYLE_RAG_SCRIPT)) return ''
   const queryParams = { ...params, chatLanguage }
   if (existsSync(STYLE_RAG_WORKER_SCRIPT)) {
     try {

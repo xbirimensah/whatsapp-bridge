@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Private, isolated style-RAG index for WhatsApp autoreply.
 
-The index lives in its own Supabase table and is never queried by the generic
-second-brain context bundle. Only explicitly approved, redacted outbound reply
-examples are embedded. This script is called by the autoreply sidecar for
-retrieval and manually/cron for incremental indexing.
+The index lives in its own table in your Supabase project (see schema/). Only
+redacted outbound reply examples are stored, and the embeddings are computed on
+this machine. This script is called by the autoreply sidecar for retrieval and
+manually or by cron for incremental indexing.
 
-SECOND_BRAIN_BACKEND=brain-api routes indexing and retrieval to the brain REST
-API (see brain_api.py), which embeds server-side; unset or "supabase" keeps the
-Supabase table + local embedding path below.
+Every failure or empty result is one stderr line starting with "[style-rag]"
+plus a stable token (RETRIEVAL_ERROR, RETRIEVAL_EMPTY, INDEX_ERROR). These lines
+never contain query text, message text or secrets.
 """
 from __future__ import annotations
 
@@ -25,9 +25,8 @@ from typing import Any
 
 import requests
 
-import brain_api
-
 ROOT = Path(__file__).resolve().parents[1]
+LOG_PREFIX = "[style-rag]"
 
 SENSITIVE_RE = re.compile(
     r"\b(invoice|payment|paid|bank|iban|wire|refund|salary|budget|price|quote|contract|legal|lawyer|tax|"
@@ -57,9 +56,19 @@ def load_env(path: Path) -> None:
 
 def load_runtime_env() -> None:
     load_env(ROOT / ".env")
-    second_brain_root = os.environ.get("AUTOREPLY_SECOND_BRAIN_ROOT", "").strip()
-    if second_brain_root:
-        load_env(Path(second_brain_root) / ".env")
+
+
+def log_event(token: str, **fields: Any) -> None:
+    details = " ".join(f"{key}={value}" for key, value in fields.items())
+    print(f"{LOG_PREFIX} {token} {details}".rstrip(), file=sys.stderr, flush=True)
+
+
+def log_failure(token: str, error: BaseException) -> None:
+    """Log the error class and HTTP status only; messages can carry URLs or text."""
+    if isinstance(error, requests.HTTPError) and error.response is not None:
+        log_event(token, error="HTTPError", status=error.response.status_code)
+        return
+    log_event(token, error=type(error).__name__)
 
 
 def redact_text(text: str | None) -> str:
@@ -147,8 +156,8 @@ def format_style_examples(
 
 
 def require_config() -> tuple[str, str]:
-    url = os.environ.get("SUPABASE_URL", "").rstrip("/")
-    key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
+    url = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
+    key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     if not url or not key:
         raise RuntimeError("Supabase service configuration is missing")
     return url, key
@@ -159,7 +168,7 @@ _embedding_model: Any | None = None
 
 
 def embed_texts(texts: list[str]) -> tuple[list[list[float]], str]:
-    """Generate multilingual style embeddings locally; no message text leaves the Mac."""
+    """Generate multilingual style embeddings locally; no message text is sent out for this."""
     global _embedding_model
     if _embedding_model is None:
         from sentence_transformers import SentenceTransformer
@@ -276,11 +285,11 @@ def with_retrieval_text(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return result
 
 
-def index_via_supabase(limit: int) -> dict[str, Any]:
+def build_index(limit: int) -> dict[str, Any]:
     url, key = require_config()
     rows = candidates(limit)
     if not rows:
-        return {"ok": True, "candidates": 0, "indexed": 0, "backend": brain_api.SUPABASE}
+        return {"ok": True, "candidates": 0, "indexed": 0}
 
     prepared = with_retrieval_text(rows)
     vectors, model = embed_texts([row["retrieval_text"] for row in prepared])
@@ -290,40 +299,19 @@ def index_via_supabase(limit: int) -> dict[str, Any]:
         for row, vector in zip(prepared, vectors)
     ]
     upsert_payload(url, key, payload)
-    return {"ok": True, "candidates": len(rows), "indexed": len(payload), "model": model, "backend": brain_api.SUPABASE}
-
-
-def index_via_brain_api(limit: int) -> dict[str, Any]:
-    rows = candidates(limit)
-    if not rows:
-        return {"ok": True, "candidates": 0, "indexed": 0, "skipped": 0, "embedded": 0, "backend": brain_api.BRAIN_API}
-    totals = brain_api.style_upsert(with_retrieval_text(rows))
-    if totals["skipped"] > 0:
-        # Rejected by the server's secret guard; the run still succeeds.
-        brain_api.log_event("INDEX_SKIPPED", backend=brain_api.BRAIN_API, kind="style", count=totals["skipped"])
-    return {
-        "ok": True,
-        "candidates": len(rows),
-        "indexed": totals["upserted"],
-        "skipped": totals["skipped"],
-        "embedded": totals["embedded"],
-        "backend": brain_api.BRAIN_API,
-    }
+    return {"ok": True, "candidates": len(rows), "indexed": len(payload), "model": model}
 
 
 def index_examples(limit: int) -> dict[str, Any]:
     load_runtime_env()
-    backend = brain_api.backend_label()
     try:
-        if brain_api.selected_backend() == brain_api.BRAIN_API:
-            return index_via_brain_api(limit)
-        return index_via_supabase(limit)
+        return build_index(limit)
     except Exception as error:
-        brain_api.log_failure("INDEX_ERROR", error, backend=backend, kind="style")
+        log_failure("INDEX_ERROR", error)
         raise
 
 
-def style_rows_via_supabase(query: str, language: str | None, chat_kind: str | None, limit: int) -> list[dict[str, Any]]:
+def fetch_style_rows(query: str, language: str | None, chat_kind: str | None, limit: int) -> list[dict[str, Any]]:
     url, key = require_config()
     vectors, _ = embed_texts([query])
     response = requests.post(
@@ -343,33 +331,15 @@ def style_rows_via_supabase(query: str, language: str | None, chat_kind: str | N
 
 def query_examples(query: str, language: str | None, chat_kind: str | None, limit: int) -> str:
     load_runtime_env()
-    backend = brain_api.backend_label()
     try:
-        if brain_api.selected_backend() == brain_api.BRAIN_API:
-            rows = brain_api.style_search(query, limit, language, chat_kind)
-        else:
-            rows = style_rows_via_supabase(query, language, chat_kind, limit)
+        rows = fetch_style_rows(query, language, chat_kind, limit)
     except Exception as error:
-        brain_api.log_failure("RETRIEVAL_ERROR", error, backend=backend, kind="style")
+        log_failure("RETRIEVAL_ERROR", error)
         raise
     rendered = format_style_examples(rows, language=language, limit=limit)
-    log_style_outcome(backend, rows, rendered)
+    if not rendered:
+        log_event("RETRIEVAL_EMPTY", rows=len(rows))
     return rendered
-
-
-def log_style_outcome(backend: str, rows: list[dict[str, Any]], rendered: str) -> None:
-    """One stderr line when retrieval came back empty or lost rows.
-
-    The prompt format pairs each reply with the message it answered, so rows
-    without incoming_text (a token scope that hides it) are dropped by
-    format_style_examples. That must be visible, not silent.
-    """
-    missing = brain_api.count_missing_incoming(rows)
-    if missing:
-        token = "RETRIEVAL_DEGRADED" if rendered else "RETRIEVAL_EMPTY"
-        brain_api.log_event(token, backend=backend, kind="style", reason="no_incoming_text", rows=len(rows), missing=missing)
-    elif not rendered:
-        brain_api.log_event("RETRIEVAL_EMPTY", backend=backend, kind="style", rows=len(rows))
 
 
 def main() -> int:

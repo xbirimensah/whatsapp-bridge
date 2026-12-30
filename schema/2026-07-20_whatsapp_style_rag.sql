@@ -1,6 +1,5 @@
 -- Prerequisite schema for the isolated WhatsApp style-RAG index.
--- Apply to the same Supabase/Postgres project as the private second brain.
--- This index is deliberately separate from the generic document-chunk table.
+-- Apply it once to your own private Supabase project (Postgres with pgvector).
 
 create extension if not exists vector;
 

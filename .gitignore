@@ -10,3 +10,4 @@ logs/
 auth-archive/
 docs/plans/
 __pycache__/
+.style-rag-venv/

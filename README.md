@@ -231,7 +231,7 @@ npm run autoreply:link -- <url> # preview the link context a message would build
 1. **Inbound message arrives.** The bridge POSTs it to the sidecar via the inbound webhook (`WEBHOOK_URL=http://127.0.0.1:8081/webhook`).
 2. **Policy check.** The sidecar evaluates `data/autoreply/policy.json`: is the mode `draft`, `auto`, or `off`? Is this chat **blocklisted** (never replied to) or, when a whitelist is set, in scope (`all` / specific `contacts` / `groups` / `mixed`)? Are we inside the configured `active_hours` / `active_until` window? If any check fails, nothing happens beyond an audit log entry. Manage the lists with `npm run autoreply:acl` (see "Allow / block lists").
 3. **Enrichment.** For voice notes the sidecar waits for the transcript; for text it pulls the stored message so quoted context is available. With `AUTOREPLY_VISION=1`, incoming pictures, stickers and videos are described in one sentence first.
-4. **Draft generation.** Your configured LLM writes a reply in the operator's voice (see "Which LLM writes the drafts" below). It is grounded in a style corpus built from your own sent messages (auto-built from WhatsApp history on the first draft if missing) and in reference context pulled from your own WhatsApp history - the recent conversation with that chat plus keyword matches across all stored messages. The model returns JSON: `reply`, `confidence` (0-1), `should_send`, `needs_review`, `reasons`.
+4. **Draft generation.** Your configured LLM writes a reply in the operator's voice (see "Which LLM writes the drafts" below). It is grounded in a style corpus built from your own sent messages (auto-built from WhatsApp history on the first draft if missing) and in reference context pulled from your own WhatsApp history - the recent conversation with that chat. The model returns JSON: `reply`, `confidence` (0-1), `should_send`, `needs_review`, `reasons`.
 5. **Notification.** The draft is delivered to your chosen channel - Telegram, Slack, your own WhatsApp number, or a webhook (see below) - together with the incoming message, the confidence score, and the model's reasons.
 6. **Auto-send (only in `auto` mode).** If every safety gate passes, the reply waits a random time between 10 seconds and 5 minutes that grows with the message length. Then the policy and the gates are checked again, and the reply is sent through the bridge's `/v1/send`. It is dropped if anybody wrote in the chat meanwhile or you switched auto mode off. If any gate blocks it, the draft is delivered as a notification flagged `needs_review` instead - it fails safe to human review.
 
@@ -390,7 +390,7 @@ All variables are read from `.env` at startup; all are optional with sensible de
 | `npm run mcp` | Spawn the MCP stdio server (Claude Code launches this automatically). |
 | `npm run autoreply` | Boot the local autoreply sidecar (separate process). See [docs/autoreply.md](docs/autoreply.md). |
 | `npm run autoreply:dev` | Same, with `tsx --watch`. |
-| `npm run autoreply:build-corpus` | Rebuild the style corpus from outbound WhatsApp history + second-brain notes. |
+| `npm run autoreply:build-corpus` | Rebuild the style corpus from outbound WhatsApp history. |
 | `npm run autoreply:model` | Show or switch which LLM writes drafts (`current` / `list` / `test` / `use`). |
 | `npm run autoreply:acl` | Manage the autoreply allow/block lists. |
 | `npm run autoreply:link -- <url>` | Preview the link context a message would build. |

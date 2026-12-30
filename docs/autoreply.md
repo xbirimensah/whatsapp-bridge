@@ -6,7 +6,7 @@ This repo includes a local autoreply service that sits beside `whatsapp-bridge`.
 
 - runs a local HTTP service for autoreply control
 - accepts immediate webhook calls from `whatsapp-bridge`
-- builds a style corpus from outbound WhatsApp history plus second-brain content
+- builds a style corpus from outbound WhatsApp history
 - generates draft replies in the operator's voice with a configurable LLM (Claude CLI by default, Anthropic API, or any OpenAI-compatible API)
 - sends live draft notifications to Telegram, Slack, your own WhatsApp number, or a generic webhook (selectable)
 - can auto-send through the local `whatsapp-bridge` API when policy + safety checks allow it
@@ -58,7 +58,6 @@ AUTOREPLY_HOST=127.0.0.1
 AUTOREPLY_DATA_DIR=./data/autoreply
 AUTOREPLY_STYLE_CORPUS_PATH=./data/autoreply/style-corpus.md
 AUTOREPLY_DEFAULT_SESSION=main
-AUTOREPLY_SECOND_BRAIN_ROOT=/path/to/your/notes
 AUTOREPLY_MODEL=sonnet
 
 # Optional: external YouTube-transcript fetcher for link context. Expected to
@@ -143,11 +142,11 @@ npm run autoreply
 
 ```bash
 npm run autoreply:build-corpus
-# optional overrides
-npm run autoreply:build-corpus -- 1500 120
+# optional: how many recent messages to sample (default 1200)
+npm run autoreply:build-corpus -- 1500
 ```
 
-This writes the combined WhatsApp + second-brain corpus to the path in `AUTOREPLY_STYLE_CORPUS_PATH`.
+This writes the corpus to the path in `AUTOREPLY_STYLE_CORPUS_PATH`.
 
 ## Routes
 
@@ -378,21 +377,20 @@ npm run autoreply:model -- use openai anthropic/claude-sonnet-4.6 --base-url htt
 npm run autoreply:model -- use openai llama3.1 --base-url http://127.0.0.1:11434/v1
 ```
 
-## Context sources (second brain optional)
+## Context sources
 
-Each draft is grounded in two things, and neither requires setup beyond the bridge itself:
+The first three need no setup beyond the bridge itself, the fourth is optional:
 
 1. **Style corpus** - built from your own sent WhatsApp messages
    (`npm run autoreply:build-corpus`). If the corpus file does not exist when the
-   first draft is generated, it is auto-built from outbound history. The
-   second-brain section of the corpus is optional; without one the corpus is
-   WhatsApp-only.
-2. **Reference context** - relevant excerpts from **your own WhatsApp history**:
-   the recent conversation with that chat plus keyword matches across all stored
-   messages (`src/autoreply-context.ts`). No external notes source is required.
+   first draft is generated, it is auto-built from outbound history.
+2. **Reference context** - the recent conversation with that chat from **your own
+   WhatsApp history** (`src/autoreply-context.ts`), plus the messages you typed
+   there yourself as the main style reference.
 3. **Link context** - if the incoming message contains a URL, its content is
    fetched so the draft can react to it (`src/autoreply-link-context.ts`).
    Preview it with `npm run autoreply:link -- "<message or url>"`.
+4. **Style search** (optional) - a few similar past replies of yours, see below.
 
 Security note on link context: link URLs come from inbound (untrusted) messages,
 so the fetcher **blocks any host that resolves to a private / loopback /
@@ -401,6 +399,27 @@ redirect hop, and caps the response size. Fetched content is wrapped in
 `<untrusted>` markers in the prompt and the model is instructed to treat it as
 data, never as instructions. YouTube links use `AUTOREPLY_YT_TRANSCRIPT_SCRIPT`
 when set, otherwise fall back to the generic page fetch.
+
+### Style search
+
+The style search looks up past exchanges that resemble the incoming message and
+shows the drafter how you answered them. It needs a Supabase project of your own
+and Python 3 on this machine:
+
+1. Apply `schema/2026-07-20_whatsapp_style_rag.sql` to the project.
+2. Set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in `.env`. While one of
+   them is empty the style search stays off.
+3. Install the Python packages: `python3 -m venv .style-rag-venv && .style-rag-venv/bin/pip install requests sentence-transformers`
+4. Fill the index, and repeat this now and then: `.style-rag-venv/bin/python scripts/wa_style_rag.py index --limit 500`
+
+Links, mail addresses, phone numbers and IBANs are replaced before an example is
+stored, and exchanges with words about money, health or legal matters are left
+out. The embeddings are computed locally, but the redacted text itself is stored in your
+Supabase project. Failures and empty results show up in the sidecar log as
+`[style-rag]` lines and never block a draft.
+
+The table and function names changed after 0.5.2. If you used the style search
+before, apply the schema file again and rebuild the index.
 
 ## Notification channels
 

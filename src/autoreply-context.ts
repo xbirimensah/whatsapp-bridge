@@ -1,6 +1,5 @@
-// The drafter keeps a compact chronological window from the active chat. Older
-// facts are retrieved separately through the private pgvector second brain, so
-// we do not burn prompt space on broad keyword matches from unrelated chats.
+// The drafter keeps a compact chronological window from the active chat, so we
+// do not burn prompt space on broad keyword matches from unrelated chats.
 
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
@@ -148,8 +147,8 @@ export function fetchOperatorReplySignals(params: {
 }
 
 // Builds a WhatsApp-only style corpus from the operator's own sent messages
-// when no corpus file exists yet. `npm run autoreply:build-corpus` still
-// produces the richer version; this is the zero-setup fallback.
+// when no corpus file exists yet. This is the zero-setup fallback; use
+// `npm run autoreply:build-corpus` to rebuild it with counts and your own limit.
 export function ensureStyleCorpus(): void {
   try {
     if (existsSync(AUTOREPLY_STYLE_CORPUS_PATH) && statSync(AUTOREPLY_STYLE_CORPUS_PATH).size > 0) return

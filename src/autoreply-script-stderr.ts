@@ -1,5 +1,5 @@
 // The Python retrieval helpers report failures and empty results on stderr
-// ("[wa-brain] RETRIEVAL_ERROR ..."). Retrieval fails open, so without
+// ("[style-rag] RETRIEVAL_ERROR ..."). Retrieval fails open, so without
 // forwarding those lines a broken index would be silent in the sidecar log.
 
 export type StderrLogger = (line: string) => void

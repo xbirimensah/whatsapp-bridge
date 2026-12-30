@@ -1,6 +1,5 @@
 import { fetchOperatorReplySignals, fetchOperatorStyleAnchor, fetchWhatsAppHistoryContext } from './autoreply-context.js'
 import { voiceCorrectionsForChat } from './autoreply-feedback.js'
-import { fetchPersonalContext } from './autoreply-personal-context.js'
 import {
   findOffLanguageFillers,
   isReplyLanguageCompatible,
@@ -67,7 +66,6 @@ export async function generateDraftReply(params: {
   // What an incoming image, video or sticker shows. Null means nobody looked at it.
   mediaDescription?: string | null
 }): Promise<DraftReply> {
-  const contextQuery = [params.contactName, params.incomingText].filter(Boolean).join('\n')
   const operatorReplies = fetchOperatorReplySignals({
     session: params.session ?? null,
     chatJid: params.chatJid ?? null,
@@ -88,8 +86,7 @@ export async function generateDraftReply(params: {
       chatJids: [params.chatJid],
     })
     : []
-  const [personalContext, linkContext, styleExamples] = await Promise.all([
-    fetchPersonalContext(contextQuery).catch(() => ''),
+  const [linkContext, styleExamples] = await Promise.all([
     buildLinkContext(params.incomingText).catch(() => ''),
     fetchStyleExamples({ incomingText: params.incomingText, isGroup: Boolean(params.isGroup) }).catch(() => ''),
   ])
@@ -136,9 +133,6 @@ export async function generateDraftReply(params: {
     '',
     'Reference conversation (recent messages from this exact chat):',
     referenceContext || '(no recent conversation context available)',
-    '',
-    'Personal context (relevant prior operator notes/history):',
-    personalContext || '(no directly relevant personal context available)',
     '',
     'Style examples retrieved from the isolated style-RAG index:',
     styleExamples || '(no relevant style examples available)',

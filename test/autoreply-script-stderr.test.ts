@@ -7,13 +7,13 @@ test('forwards every non-empty stderr line with the caller label', () => {
   const logged: string[] = []
   const count = forwardScriptStderr(
     '[autoreply/style-rag]',
-    '[wa-brain] RETRIEVAL_ERROR backend=brain-api kind=style error=ConnectionError\n\n  \n[wa-brain] RETRIEVAL_EMPTY backend=brain-api kind=style rows=0\n',
+    '[style-rag] RETRIEVAL_ERROR error=ConnectionError\n\n  \n[style-rag] RETRIEVAL_EMPTY rows=0\n',
     (line) => logged.push(line),
   )
   assert.equal(count, 2)
   assert.deepEqual(logged, [
-    '[autoreply/style-rag] [wa-brain] RETRIEVAL_ERROR backend=brain-api kind=style error=ConnectionError',
-    '[autoreply/style-rag] [wa-brain] RETRIEVAL_EMPTY backend=brain-api kind=style rows=0',
+    '[autoreply/style-rag] [style-rag] RETRIEVAL_ERROR error=ConnectionError',
+    '[autoreply/style-rag] [style-rag] RETRIEVAL_EMPTY rows=0',
   ])
 })
 
