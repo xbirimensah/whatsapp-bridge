@@ -66,11 +66,11 @@ AUTOREPLY_MODEL=sonnet
 # Unset = YouTube links fall back to a generic page fetch (title/description).
 AUTOREPLY_YT_TRANSCRIPT_SCRIPT=
 
-# LLM provider for draft generation - claude-cli (default) | codex-cli | anthropic | openai
+# LLM provider for draft generation - claude-cli (default) | anthropic | openai
 # NOTE: these env vars are only the FALLBACK default. Switch at runtime with
 #       `npm run autoreply:model -- use <provider> <model>` (writes model-config.json).
 # claude-cli: shells out to the local `claude` CLI (uses AUTOREPLY_CLAUDE_BIN / AUTOREPLY_MODEL).
-# codex-cli:  shells out to the local `codex` CLI (`codex exec`, uses AUTOREPLY_CODEX_BIN); no API key.
+# codex-cli:  refused, see "No tools for the Claude CLI" below.
 # anthropic:  Anthropic API via the official SDK (key from ANTHROPIC_API_KEY or AUTOREPLY_LLM_API_KEY;
 #             model defaults to claude-opus-4-8).
 # openai:     ANY OpenAI-compatible chat-completions endpoint - OpenAI (gpt-5), OpenRouter, Groq,
@@ -309,27 +309,31 @@ npm run autoreply:feedback -- list 25
 
 ## LLM providers
 
-Draft generation goes through `src/autoreply-llm.ts`, which dispatches to one of four backends. The active provider + model are **runtime-switchable** (see below) - the env vars are only the fallback default when no runtime config has been set.
+Draft generation goes through `src/autoreply-llm.ts`, which dispatches to one of three backends. The active provider + model are **runtime-switchable** (see below) - the env vars are only the fallback default when no runtime config has been set.
 
 | Provider | What it uses | Needs |
 |---|---|---|
 | `claude-cli` (default) | the local `claude` CLI | Claude Code installed, no API key |
-| `codex-cli` | the local `codex` CLI (`codex exec`) | Codex CLI installed + `codex login`, no API key |
+| `codex-cli` | refused, see below | use one of the others |
 | `anthropic` | Anthropic Messages API | `ANTHROPIC_API_KEY` (or `AUTOREPLY_LLM_API_KEY`); model defaults to `claude-opus-4-8` |
 | `openai` | any OpenAI-compatible `/chat/completions` endpoint | model required (e.g. `gpt-5`); `OPENAI_API_KEY` (or `AUTOREPLY_LLM_API_KEY`); `AUTOREPLY_LLM_BASE_URL` (default `https://api.openai.com/v1`); key optional for local endpoints |
 
-### No tools for the CLI providers
+### No tools for the Claude CLI
 
 Messages come from strangers, so the prompt may contain instructions meant for
-the model. The CLI providers therefore run without the means to act on them:
+the model. The `claude` CLI therefore runs without the means to act on them:
 
-- `claude-cli` is started with `--tools "" --strict-mcp-config`: no file access, no
-  commands, no MCP servers. This needs a Claude Code version that knows `--tools`.
-- `codex-cli` runs in its read-only sandbox with the shell tools disabled. MCP servers
-  from your own Codex config are still loaded, so keep that config free of tools you
-  would not hand to a stranger.
+- `--tools "" --strict-mcp-config`: no commands, no file tools, no MCP servers. This
+  needs a Claude Code version that knows `--tools`.
+- No file references. The CLI replaces `@path` in a prompt with the content of that
+  file, even without tools. Every `@` in the prompt is swapped for its full-width form
+  and swapped back in the answer, and a rule that denies `Read` is the second lock.
+- Prompts go in through stdin, so chat text does not show up in the process list.
 
-Prompts go in through stdin, so chat text does not show up in the process list.
+`codex-cli` gets no chat text, neither as the chosen provider nor as a fallback. The
+Codex CLI (checked with 0.180) still offers file, patch and MCP tools with its shell
+features switched off. If it is configured, drafting stops with an error that says so.
+If the `claude` CLI fails, there is no draft for that message.
 
 ### Claude login in the background
 
@@ -347,7 +351,6 @@ npm run autoreply:model                       # show active model + all provider
 npm run autoreply:model -- list               # list providers + readiness
 npm run autoreply:model -- test openai gpt-5  # connectivity check without switching
 npm run autoreply:model -- use openai gpt-5   # switch (gated on a live connectivity check)
-npm run autoreply:model -- use codex-cli gpt-5-codex
 npm run autoreply:model -- use anthropic claude-opus-4-8 --key sk-ant-...
 npm run autoreply:model -- use openai llama3.1 --base-url http://127.0.0.1:11434/v1
 ```
@@ -367,9 +370,6 @@ The autoreply server (`:8081`, bearer `AUTOREPLY_TOKEN`) exposes:
 ```bash
 # GPT-5 via OpenAI
 npm run autoreply:model -- use openai gpt-5
-
-# GPT-5 via the Codex CLI (reuses ChatGPT/codex auth, no API key)
-npm run autoreply:model -- use codex-cli gpt-5
 
 # OpenRouter
 npm run autoreply:model -- use openai anthropic/claude-sonnet-4.6 --base-url https://openrouter.ai/api/v1 --key sk-or-...

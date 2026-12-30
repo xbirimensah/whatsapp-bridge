@@ -19,6 +19,7 @@ process.env.AUTOREPLY_VISION = ''
 
 const { describeInboundMedia, frameArgs, isVisionInboundType, parseVisionResult, resolveMediaPath, sniffImageType } =
   await import('../src/autoreply-vision.js')
+const { NO_TOOLS_ARGS } = await import('../src/autoreply-claude-cli.js')
 
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])
 const picture = join(dir, 'photo.jpg')
@@ -54,7 +55,7 @@ test('nothing is sent to the CLI unless vision is switched on', async () => {
 test('the picture goes in as data, without tools and without a file path', async () => {
   assert.equal(await describeInboundMedia({ mediaPath: picture, inboundType: 'image', enabled: true }), 'A cat on a sofa.')
   const { argv, stdin } = JSON.parse(readFileSync(callFile, 'utf8')) as { argv: string[]; stdin: string }
-  assert.deepEqual(argv.slice(-3), ['--tools', '', '--strict-mcp-config'])
+  assert.deepEqual(argv.slice(-NO_TOOLS_ARGS.length), [...NO_TOOLS_ARGS])
   assert.ok(!`${argv.join(' ')} ${stdin}`.includes(dir))
   const [image] = JSON.parse(stdin).message.content
   assert.deepEqual(image.source, { type: 'base64', media_type: 'image/jpeg', data: JPEG.toString('base64') })

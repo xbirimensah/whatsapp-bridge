@@ -269,14 +269,13 @@ Any of them, **switchable at runtime** (no restart) - the `.env` vars are only t
 npm run autoreply:model                       # show active model + all providers
 npm run autoreply:model -- test openai gpt-5  # connectivity check, no switch
 npm run autoreply:model -- use openai gpt-5   # switch (gated on a live connectivity check)
-npm run autoreply:model -- use codex-cli gpt-5-codex
 npm run autoreply:model -- use openai llama3.1 --base-url http://127.0.0.1:11434/v1  # local, free
 ```
 
 | Provider | What it uses | Needs |
 |---|---|---|
 | `claude-cli` (default) | the local `claude` CLI | Claude Code installed - no API key |
-| `codex-cli` | the local `codex` CLI (`codex exec`) | Codex CLI + `codex login` - no API key |
+| `codex-cli` | refused: chat text comes from strangers, and the Codex CLI cannot be run without file and MCP tools | use one of the others |
 | `anthropic` | Anthropic API (official SDK) | `ANTHROPIC_API_KEY` or `AUTOREPLY_LLM_API_KEY` |
 | `openai` | any OpenAI-compatible endpoint - OpenAI (gpt-5), OpenRouter, Groq, Mistral, Ollama, LM Studio | model + `OPENAI_API_KEY` (key optional for local endpoints) |
 

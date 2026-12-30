@@ -85,7 +85,6 @@ export const AUTOREPLY_NOTIFY_CHANNEL: NotifyChannel | null = (() => {
 })()
 export const AUTOREPLY_STYLE_CORPUS_PATH = process.env.AUTOREPLY_STYLE_CORPUS_PATH?.trim() || join(AUTOREPLY_DATA_DIR, 'style-corpus.md')
 export const AUTOREPLY_CLAUDE_BIN = process.env.AUTOREPLY_CLAUDE_BIN?.trim() || 'claude'
-export const AUTOREPLY_CODEX_BIN = process.env.AUTOREPLY_CODEX_BIN?.trim() || 'codex'
 export const AUTOREPLY_MODEL = process.env.AUTOREPLY_MODEL?.trim() || 'sonnet'
 
 export const LLM_PROVIDERS = ['claude-cli', 'codex-cli', 'anthropic', 'openai'] as const

@@ -96,7 +96,7 @@ function printProviders(): void {
   console.log('providers:')
   for (const p of describeProviders()) {
     const marker = p.active ? '*' : ' '
-    const key = p.kind === 'cli' ? 'CLI auth' : p.key_configured ? 'key set' : 'no key'
+    const key = p.provider === 'codex-cli' ? 'refused' : p.kind === 'cli' ? 'CLI auth' : p.key_configured ? 'key set' : 'no key'
     const model = p.default_model ?? '(provider default)'
     console.log(`  ${marker} ${p.provider.padEnd(10)} ${p.kind.padEnd(3)}  ${key.padEnd(9)}  default: ${model}`)
   }

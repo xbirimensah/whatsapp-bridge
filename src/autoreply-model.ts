@@ -8,7 +8,7 @@
 //
 // Providers:
 //   claude-cli - shells out to the local `claude` CLI (uses its own auth)
-//   codex-cli  - shells out to the local `codex` CLI (uses its ChatGPT/codex auth)
+//   codex-cli  - known but refused, see CODEX_REFUSED
 //   anthropic  - Anthropic Messages API (needs ANTHROPIC_API_KEY / AUTOREPLY_LLM_API_KEY)
 //   openai     - any OpenAI-compatible chat endpoint (needs OPENAI_API_KEY /
 //                AUTOREPLY_LLM_API_KEY, or none for a local endpoint)
@@ -18,8 +18,7 @@
 // is picked up on the next draft without a full restart.
 
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 
@@ -27,7 +26,6 @@ import Anthropic from '@anthropic-ai/sdk'
 
 import {
   AUTOREPLY_CLAUDE_BIN,
-  AUTOREPLY_CODEX_BIN,
   AUTOREPLY_DATA_DIR,
   AUTOREPLY_LLM_BASE_URL,
   AUTOREPLY_LLM_MODEL,
@@ -44,6 +42,13 @@ export type Provider = (typeof PROVIDERS)[number]
 
 export const CLI_PROVIDERS: readonly Provider[] = ['claude-cli', 'codex-cli']
 export const API_PROVIDERS: readonly Provider[] = ['anthropic', 'openai']
+
+// Drafting prompts contain text from strangers. `codex exec` (checked with 0.180)
+// still offers file, patch and MCP tools with its shell features switched off and
+// the user config ignored. The name stays known, so an existing setup gets this
+// message instead of silently moving to another provider.
+export const CODEX_REFUSED = 'codex-cli gets no chat text: the Codex CLI cannot be run without file and MCP tools. '
+  + 'Use claude-cli, or openai with an API key.'
 
 export function isProvider(value: unknown): value is Provider {
   return typeof value === 'string' && (PROVIDERS as readonly string[]).includes(value)
@@ -67,7 +72,7 @@ function defaultModelFor(provider: Provider): string | null {
   if (provider === 'claude-cli') return AUTOREPLY_MODEL
   if (provider === 'openai') return AUTOREPLY_LLM_MODEL ?? 'gpt-5'
   if (provider === 'anthropic') return AUTOREPLY_LLM_MODEL ?? 'claude-opus-4-8'
-  return AUTOREPLY_LLM_MODEL // codex-cli: null => codex default
+  return AUTOREPLY_LLM_MODEL
 }
 
 export function envDefaultConfig(): ModelConfig {
@@ -197,27 +202,6 @@ async function verifyClaudeCli(config: ModelConfigInput): Promise<VerifyResult> 
   }
 }
 
-async function verifyCodexCli(config: ModelConfigInput): Promise<VerifyResult> {
-  // codex login status confirms the CLI is authed (the real "LLM connected"
-  // signal for this provider). Binary presence alone is not enough.
-  try {
-    // codex login status writes to stderr, not stdout - read both.
-    const { stdout, stderr } = await execFileAsync(AUTOREPLY_CODEX_BIN, ['login', 'status'], { timeout: VERIFY_TIMEOUT_MS })
-    const text = `${stdout}\n${stderr}`.trim()
-    if (!/logged in/i.test(text)) {
-      return { ok: false, provider: config.provider, model: config.model, detail: `codex not logged in (run: codex login). Status: ${text || 'unknown'}` }
-    }
-    return {
-      ok: true,
-      provider: config.provider,
-      model: config.model,
-      detail: `codex CLI ready (${text}); model name not independently verifiable for CLI`,
-    }
-  } catch (error) {
-    return { ok: false, provider: config.provider, model: config.model, detail: `codex CLI not runnable: ${errorMessage(error)}` }
-  }
-}
-
 async function verifyAnthropic(config: ModelConfigInput): Promise<VerifyResult> {
   const key = resolveApiKey('anthropic')
   const model = config.model ?? defaultModelFor('anthropic')
@@ -330,7 +314,7 @@ async function verifyOpenAi(config: ModelConfigInput): Promise<VerifyResult> {
 // actually responds. This is the gate the switch enforces before persisting.
 export async function verifyModel(config: ModelConfigInput): Promise<VerifyResult> {
   if (config.provider === 'claude-cli') return verifyClaudeCli(config)
-  if (config.provider === 'codex-cli') return verifyCodexCli(config)
+  if (config.provider === 'codex-cli') return { ok: false, provider: config.provider, model: config.model, detail: CODEX_REFUSED }
   if (config.provider === 'anthropic') return verifyAnthropic(config)
   return verifyOpenAi(config)
 }
@@ -354,54 +338,4 @@ export function describeProviders(): ProviderStatus[] {
     default_model: defaultModelFor(provider),
     key_configured: CLI_PROVIDERS.includes(provider) ? null : Boolean(resolveApiKey(provider)),
   }))
-}
-
-// --- codex-cli completion (shared by the LLM layer) ------------------------
-
-let codexTmpCounter = 0
-
-export async function completeViaCodexCli(prompt: string, model: string | null): Promise<string> {
-  const tmpPath = join(tmpdir(), `wa-autoreply-codex-${process.pid}-${codexTmpCounter++}.txt`)
-  const args = [
-    'exec',
-    '--skip-git-repo-check',
-    '--sandbox',
-    'read-only',
-    // Drafting needs no commands. The read-only sandbox alone would still let a
-    // message from a stranger talk the agent into reading local files.
-    '--disable',
-    'shell_tool',
-    '--disable',
-    'unified_exec',
-    '--color',
-    'never',
-    '--output-last-message',
-    tmpPath,
-  ]
-  if (model) args.push('-m', model)
-  args.push('-')
-  try {
-    const run = execFileAsync(AUTOREPLY_CODEX_BIN, args, {
-      maxBuffer: 4 * 1024 * 1024,
-      timeout: 120000,
-    })
-    // Prompt via stdin: chat content stays out of the process list, and codex
-    // does not wait for more input on an open pipe.
-    run.child.stdin?.on('error', () => undefined)
-    run.child.stdin?.end(prompt)
-    const { stdout } = await run
-    if (existsSync(tmpPath)) {
-      const out = readFileSync(tmpPath, 'utf8')
-      if (out.trim()) return out
-    }
-    // Fallback: if the last-message file is empty, return raw stdout so the
-    // JSON extractor downstream still has something to work with.
-    return stdout
-  } finally {
-    try {
-      unlinkSync(tmpPath)
-    } catch {
-      /* best effort */
-    }
-  }
 }

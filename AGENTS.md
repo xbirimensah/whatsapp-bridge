@@ -248,7 +248,7 @@ sqlite3 data/wa.db          # the entire data model lives in this one file
 
 - Run `npx tsc --noEmit` and `npm test` before declaring success. Strict mode is on.
 - Use `pino` for logging, not `console.log`.
-- The autoreply sidecar feeds messages from strangers to an LLM. Call the Claude CLI only through `src/autoreply-claude-cli.ts`, which gives it no tools.
+- The autoreply sidecar feeds messages from strangers to an LLM. Call the Claude CLI only through `src/autoreply-claude-cli.ts`, which gives it no tools and no `@file` references. Never send chat text to a CLI that has file or MCP tools.
 - Never bake real phone numbers, tokens, or webhook URLs into source. `.env` is gitignored for a reason.
 - Don't commit `auth/`, `auth_backups/`, `data/`, `logs/`, or `.env`. The `.gitignore` covers all of these.
 - If you change MCP tool shapes, update this file and `README.md`.

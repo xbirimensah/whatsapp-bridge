@@ -4,7 +4,7 @@
 // config (data/autoreply/model-config.json, falling back to env defaults) so
 // they can be switched without restarting - see autoreply-model.ts. Backends:
 //   claude-cli - shells out to the local `claude` CLI (no API key needed)
-//   codex-cli  - shells out to the local `codex` CLI (no API key needed)
+//   codex-cli  - refused, see CODEX_REFUSED in autoreply-model.ts
 //   anthropic  - Anthropic Messages API via the official SDK
 //   openai     - any OpenAI-compatible chat-completions endpoint
 //                (OpenAI, OpenRouter, Groq, Mistral, Ollama, LM Studio, ...)
@@ -14,9 +14,9 @@ import Anthropic from '@anthropic-ai/sdk'
 import { runClaudeCli } from './autoreply-claude-cli.js'
 import { AUTOREPLY_MODEL } from './autoreply-env.js'
 import {
+  CODEX_REFUSED,
   type ModelConfig,
   assertSafeBaseUrl,
-  completeViaCodexCli,
   readModelConfig,
   resolveApiKey,
   resolveBaseUrl,
@@ -71,7 +71,7 @@ async function completeViaOpenAiCompatible(prompt: string, config: ModelConfig):
 // The CLI reports an expired login on stdout or stderr, not in the exit code.
 function logClaudeFailure(error: unknown): void {
   const err = error as Error & { stderr?: string; stdout?: string; code?: unknown; killed?: boolean }
-  console.error('[autoreply/llm] claude-cli failed, trying codex-cli', JSON.stringify({
+  console.error('[autoreply/llm] claude-cli failed', JSON.stringify({
     code: err?.code ?? null,
     timed_out: err?.killed ?? null,
     stderr: String(err?.stderr ?? '').slice(0, 400),
@@ -83,22 +83,12 @@ export async function completeDraftPrompt(prompt: string): Promise<string> {
   const config = readModelConfig()
   if (config.provider === 'anthropic') return completeViaAnthropic(prompt, config)
   if (config.provider === 'openai') return completeViaOpenAiCompatible(prompt, config)
-  if (config.provider === 'codex-cli') return completeViaCodexCli(prompt, config.model)
+  if (config.provider === 'codex-cli') throw new Error(`[autoreply/llm] ${CODEX_REFUSED}`)
 
   try {
     return await runClaudeCli(prompt, ['--model', config.model ?? AUTOREPLY_MODEL])
   } catch (claudeError) {
-    // Claude CLI auth and Codex CLI auth are independent. Keep WhatsApp auto-reply
-    // available when a Claude OAuth session expires or the Claude binary fails.
     logClaudeFailure(claudeError)
-    try {
-      const out = await completeViaCodexCli(prompt, null)
-      if (!out.trim()) throw new Error('codex-cli returned empty output')
-      return out
-    } catch (codexError) {
-      throw new Error(
-        `[autoreply/llm] claude-cli failed and codex-cli fallback failed: ${String(claudeError)} | ${String(codexError)}`,
-      )
-    }
+    throw new Error(`[autoreply/llm] claude-cli failed: ${String(claudeError)}`)
   }
 }
