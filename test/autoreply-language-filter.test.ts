@@ -67,12 +67,12 @@ test('generated trivial acknowledgements are never eligible for text auto-send',
 })
 
 test('lets contextual acknowledgement continuations pass the final safety gate', () => {
-  assert.equal(isTrivialAcknowledgement('Nice brother'), true)
+  assert.equal(isTrivialAcknowledgement('Nice mate'), true)
   const decision = evaluateAutoSendSafety({
     chatJid: '12025550102@s.whatsapp.net',
     messageId: 'contextual-ack-test',
-    incomingText: 'Nice brother',
-    draft: { reply: 'love bro. how did the client call end up going?', confidence: 0.99, should_send: true, needs_review: false, reasons: [] },
+    incomingText: 'Nice mate',
+    draft: { reply: 'love it. how did the garden project end up going?', confidence: 0.99, should_send: true, needs_review: false, reasons: [] },
     isGroup: false,
     chatLanguage: 'en',
   })

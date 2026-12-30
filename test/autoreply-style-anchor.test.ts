@@ -10,9 +10,9 @@ test('returns empty string when there are no operator messages', () => {
 })
 
 test('renders verbatim messages as a labeled bullet list', () => {
-  const anchor = formatStyleAnchor(['digga, was labbert er den?', 'ja ja ja'])
+  const anchor = formatStyleAnchor(['na, was macht der garten?', 'ja ja ja'])
   assert.match(anchor, /verbatim recent messages/)
-  assert.match(anchor, /- digga, was labbert er den\?/)
+  assert.match(anchor, /- na, was macht der garten\?/)
   assert.match(anchor, /- ja ja ja/)
 })
 

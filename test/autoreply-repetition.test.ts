@@ -38,8 +38,8 @@ test('does not treat normal short replies as repetition', () => {
 test('detects a draft that parrots a recent operator-written phrase', () => {
   assert.equal(
     isMeaningfullyRepetitiveReply(
-      'haha nice one bro, doing good man, same thing, AIs and systems, how about you',
-      ['doing good, you?'],
+      'haha nice one, weather great man, same plan, garden and books, how about you',
+      ['weather great, you?'],
     ),
     true,
   )

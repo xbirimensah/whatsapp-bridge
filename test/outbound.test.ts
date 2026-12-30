@@ -12,8 +12,8 @@ import {
 
 test('builds a WhatsApp location payload with optional address details', () => {
   assert.deepEqual(
-    buildLocationPayload({ latitude: 51.4818, longitude: 7.2162, name: 'Bochum Hbf', address: 'Kurt-Schumacher-Platz 13' }),
-    { location: { degreesLatitude: 51.4818, degreesLongitude: 7.2162, name: 'Bochum Hbf', address: 'Kurt-Schumacher-Platz 13' } },
+    buildLocationPayload({ latitude: 52.5163, longitude: 13.3777, name: 'Brandenburger Tor', address: 'Pariser Platz' }),
+    { location: { degreesLatitude: 52.5163, degreesLongitude: 13.3777, name: 'Brandenburger Tor', address: 'Pariser Platz' } },
   )
 })
 
